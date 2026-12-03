@@ -1,0 +1,24 @@
+name: Sleepwell nested archive smoke test
+on:
+  push:
+    branches: [sleepwell-base44-portability]
+    paths: [.github/workflows/sleepwell-base44-portability.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Static asset and path regression
+        run: node evals/sleepwell_base44_portability.cjs --static-only
+      - name: Install isolated pinned Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sleepwell-qa" --ignore-scripts playwright@1.64.0
+          node "$RUNNER_TEMP/sleepwell-qa/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Browser diagnostics without publication
+        run: NODE_PATH="$RUNNER_TEMP/sleepwell-qa/node_modules" node evals/sleepwell_base44_portability.cjs
