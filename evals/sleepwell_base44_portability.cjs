@@ -25,11 +25,11 @@ const server=http.createServer((req,res)=>{
   res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(res);
 });
 (async()=>{
-  let browser;const failures=[];
+  let browser;const failures=[], frames=new Map();
   try{
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const local='http://127.0.0.1:'+server.address().port+prefix+'index.html';
-    browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+    browser=await chromium.launch({headless:false,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
       for(const [name,url] of [['reference','https://sleep-well-creatives.com/'],['nested-clone',local]]){
         const context=await browser.newContext({viewport,deviceScaleFactor:1,hasTouch:viewport.width<500,isMobile:viewport.width<500,serviceWorkers:'block'});
@@ -49,21 +49,27 @@ const server=http.createServer((req,res)=>{
           await page.locator('.preloader__content').click({timeout:10000});
           await page.waitForFunction(()=>{const e=document.querySelector('.preloader');return !e||Number(getComputedStyle(e).opacity)<0.05||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none'},{},{timeout:20000});
           const cdp=await context.newCDPSession(page);
-          for(const progress of [0,.5,1,.5]){
+          for(const [checkpoint,progress] of [0,.5,1,.5].entries()){
             await page.evaluate(p=>window.scrollTo(0,(document.documentElement.scrollHeight-innerHeight)*p),progress);
             await page.waitForTimeout(1000);
             let capture;
-            try{capture=await page.screenshot({timeout:8000});}
+            try{capture=await page.screenshot({timeout:60000,scale:'css'});}
             catch(e){
-              const reply=await Promise.race([cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),new Promise((_,reject)=>setTimeout(()=>reject(Error('CDP screenshot timed out')),10000))]);
+              const reply=await Promise.race([cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false,fromSurface:false}),new Promise((_,reject)=>setTimeout(()=>reject(Error('CDP screenshot timed out')),60000))]);
               capture=Buffer.from(reply.data,'base64');
             }
             assert(capture.length>100,'Empty screenshot');
+            const {PNG}=require('pngjs');const png=PNG.sync.read(capture);
+            assert.equal(png.width,viewport.width,'Unexpected screenshot width');assert.equal(png.height,viewport.height,'Unexpected screenshot height');
+            const key=viewport.width+':'+checkpoint;
+            if(name==='reference')frames.set(key,png);
+            else {const reference=frames.get(key);assert(reference,'Missing matched reference screenshot');let delta=0,absolute=0;for(let i=0;i<png.data.length;i+=4){let max=0;for(let j=0;j<3;j++){const v=Math.abs(reference.data[i+j]-png.data[i+j]);absolute+=v;max=Math.max(max,v)}if(max>24)delta++}console.log(JSON.stringify({check:'matched-frame',viewport,checkpoint,progress,changedPixels:delta,totalPixels:png.width*png.height,meanAbsoluteRGB: absolute/(png.width*png.height*3)}));}
             const state=await page.evaluate(()=>({scrollY:scrollY,canvas:[...document.querySelectorAll('canvas')].map(c=>({width:c.width,height:c.height}))}));
             console.log(JSON.stringify({name,viewport,progress,state,screenshotBytes:capture.length}));
             assert(state.canvas.some(c=>c.width>0&&c.height>0),'No sized canvas');
           }
           assert.equal(errors.length,0,'Uncaught page errors: '+errors.join('; '));
+          for(const model of models)assert.equal(requests.get(model),200,'Model request did not return HTTP 200: '+model);
         }catch(e){failures.push({name,viewport,error:e.message.slice(0,300)})}
         finally{
           console.log(JSON.stringify({name,viewport,modelAndErrorResponses:[...requests],pageErrors:errors,blockedOrigins:[...new Set(blocked)]}));
