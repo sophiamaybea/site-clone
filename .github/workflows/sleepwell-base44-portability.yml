@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -18,7 +18,7 @@ jobs:
         run: node evals/sleepwell_base44_portability.cjs --static-only
       - name: Install isolated pinned Playwright
         run: |
-          npm install --prefix "$RUNNER_TEMP/sleepwell-qa" --ignore-scripts playwright@1.64.0
+          npm install --prefix "$RUNNER_TEMP/sleepwell-qa" --ignore-scripts playwright@1.64.0 pngjs@7.0.0
           node "$RUNNER_TEMP/sleepwell-qa/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Browser diagnostics without publication
-        run: NODE_PATH="$RUNNER_TEMP/sleepwell-qa/node_modules" node evals/sleepwell_base44_portability.cjs
+        run: NODE_PATH="$RUNNER_TEMP/sleepwell-qa/node_modules" xvfb-run -a -s "-screen 0 1600x1000x24" node evals/sleepwell_base44_portability.cjs
